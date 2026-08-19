@@ -1,0 +1,350 @@
+import { Event, Organizer, Ticket, ScanLog } from '../types';
+import { mockEvents, mockOrganizer, mockScanLogs, mockTickets } from '../data/mockData';
+
+const STORAGE_KEYS = {
+  ORGANIZER: 'event_ticket_pro_organizer_v1',
+  EVENTS: 'event_ticket_pro_events_v1',
+  TICKETS: 'event_ticket_pro_tickets_v1',
+  SCAN_LOGS: 'event_ticket_pro_scan_logs_v1',
+  IS_LOGGED_IN: 'event_ticket_pro_logged_in_v1',
+};
+
+class StorageService {
+  // Organizer Auth
+  getOrganizer(): Organizer {
+    const data = localStorage.getItem(STORAGE_KEYS.ORGANIZER);
+    if (!data) {
+      this.saveOrganizer(mockOrganizer);
+      return mockOrganizer;
+    }
+    return JSON.parse(data);
+  }
+
+  saveOrganizer(organizer: Organizer): void {
+    localStorage.setItem(STORAGE_KEYS.ORGANIZER, JSON.stringify(organizer));
+  }
+
+  isLoggedIn(): boolean {
+    const val = localStorage.getItem(STORAGE_KEYS.IS_LOGGED_IN);
+    if (val === null) {
+      // Default logged in for easy initial testing, or false
+      localStorage.setItem(STORAGE_KEYS.IS_LOGGED_IN, 'true');
+      return true;
+    }
+    return val === 'true';
+  }
+
+  setLoggedIn(status: boolean): void {
+    localStorage.setItem(STORAGE_KEYS.IS_LOGGED_IN, status ? 'true' : 'false');
+  }
+
+  // Events
+  getEvents(): Event[] {
+    const data = localStorage.getItem(STORAGE_KEYS.EVENTS);
+    if (!data) {
+      this.saveEvents(mockEvents);
+      return mockEvents;
+    }
+    return JSON.parse(data);
+  }
+
+  saveEvents(events: Event[]): void {
+    localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(events));
+  }
+
+  addEvent(event: Event): Event[] {
+    const events = this.getEvents();
+    const updated = [event, ...events];
+    this.saveEvents(updated);
+    return updated;
+  }
+
+  getEventById(eventId: string): Event | undefined {
+    return this.getEvents().find((e) => e.id === eventId);
+  }
+
+  // Tickets
+  getTickets(): Ticket[] {
+    const data = localStorage.getItem(STORAGE_KEYS.TICKETS);
+    if (!data) {
+      this.saveTickets(mockTickets);
+      return mockTickets;
+    }
+    return JSON.parse(data);
+  }
+
+  saveTickets(tickets: Ticket[]): void {
+    localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
+  }
+
+  addTicket(ticket: Ticket): Ticket {
+    const tickets = this.getTickets();
+    const updated = [ticket, ...tickets];
+    this.saveTickets(updated);
+
+    // Update category sold count in events
+    const events = this.getEvents();
+    const eventIndex = events.findIndex((e) => e.id === ticket.eventId);
+    if (eventIndex !== -1) {
+      const catIndex = events[eventIndex].categories.findIndex((c) => c.id === ticket.categoryId);
+      if (catIndex !== -1) {
+        events[eventIndex].categories[catIndex].soldQuantity += 1;
+        this.saveEvents(events);
+      }
+    }
+
+    return ticket;
+  }
+
+  getTicketsByEvent(eventId: string): Ticket[] {
+    return this.getTickets().filter((t) => t.eventId === eventId);
+  }
+
+  getTicketById(ticketId: string): Ticket | undefined {
+    return this.getTickets().find((t) => t.id === ticketId);
+  }
+
+  getTicketByQR(qrValue: string): Ticket | undefined {
+    return this.getTickets().find((t) => t.qrCodeValue === qrValue || t.id === qrValue);
+  }
+
+  // VIP Wristband Management
+  markWristbandGiven(ticketId: string, agentName: string = 'Staff Accueil VIP'): Ticket | undefined {
+    const tickets = this.getTickets();
+    const nowIso = new Date().toISOString();
+    let updatedTicket: Ticket | undefined;
+
+    const updatedTickets = tickets.map((t) => {
+      if (t.id === ticketId || t.qrCodeValue === ticketId) {
+        if (t.wristbandGiven) {
+          updatedTicket = t;
+          return t; // Already given, cannot be given twice
+        }
+        updatedTicket = {
+          ...t,
+          wristbandGiven: true,
+          wristbandGivenAt: nowIso,
+          wristbandGivenBy: agentName,
+        };
+        return updatedTicket;
+      }
+      return t;
+    });
+
+    this.saveTickets(updatedTickets);
+    return updatedTicket;
+  }
+
+  // Scan Logs
+  getScanLogs(): ScanLog[] {
+    const data = localStorage.getItem(STORAGE_KEYS.SCAN_LOGS);
+    if (!data) {
+      this.saveScanLogs(mockScanLogs);
+      return mockScanLogs;
+    }
+    return JSON.parse(data);
+  }
+
+  saveScanLogs(logs: ScanLog[]): void {
+    localStorage.setItem(STORAGE_KEYS.SCAN_LOGS, JSON.stringify(logs));
+  }
+
+  addScanLog(log: ScanLog): void {
+    const logs = this.getScanLogs();
+    this.saveScanLogs([log, ...logs]);
+  }
+
+  // Reset demo data
+  resetDemoData(): void {
+    this.saveOrganizer(mockOrganizer);
+    this.saveEvents(mockEvents);
+    this.saveTickets(mockTickets);
+    this.saveScanLogs(mockScanLogs);
+    this.setLoggedIn(true);
+  }
+
+  // Generate Supabase SQL schema string for export
+  getSupabaseSqlSchema(): string {
+    return `-- Event Ticket Pro - Schema Supabase PostgreSQL Production
+-- RLS Sécurisé, Profiles, Événements, Catégories, Commandes, Paiements, Billets, Scans
+
+-- 1. Table Profiles
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  phone TEXT,
+  role TEXT NOT NULL DEFAULT 'organizer' CHECK (role IN ('customer', 'organizer', 'scanner_agent', 'admin')),
+  company_name TEXT,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 2. Table Événements
+CREATE TABLE IF NOT EXISTS public.events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organizer_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT,
+  event_date DATE NOT NULL,
+  event_time TIME NOT NULL,
+  location TEXT NOT NULL,
+  city TEXT DEFAULT 'Abidjan',
+  image_url TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft', 'active', 'completed', 'cancelled')),
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 3. Table Catégories de Billets
+CREATE TABLE IF NOT EXISTS public.ticket_categories (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  price_fcfa NUMERIC(12, 0) NOT NULL CHECK (price_fcfa >= 0),
+  total_quantity INT NOT NULL CHECK (total_quantity >= 0),
+  sold_quantity INT NOT NULL DEFAULT 0 CHECK (sold_quantity >= 0 AND sold_quantity <= total_quantity),
+  description TEXT
+);
+
+-- 4. Table Commandes
+CREATE TABLE IF NOT EXISTS public.orders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_number TEXT UNIQUE NOT NULL,
+  user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  category_id UUID NOT NULL REFERENCES public.ticket_categories(id),
+  quantity INT NOT NULL CHECK (quantity > 0),
+  total_amount NUMERIC(12, 2) NOT NULL CHECK (total_amount >= 0),
+  currency TEXT NOT NULL DEFAULT 'XOF',
+  client_name TEXT NOT NULL,
+  client_email TEXT NOT NULL,
+  client_phone TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'refunded', 'cancelled')),
+  stripe_session_id TEXT UNIQUE,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 5. Table Paiements
+CREATE TABLE IF NOT EXISTS public.payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK (provider IN ('stripe', 'orange_money', 'wave', 'mtn_momo', 'cash')),
+  provider_tx_id TEXT UNIQUE,
+  amount NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
+  currency TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('initiated', 'successful', 'failed', 'refunded')),
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 6. Table Billets & QR Codes
+CREATE TABLE IF NOT EXISTS public.tickets (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ticket_number TEXT UNIQUE NOT NULL,
+  qr_code_value TEXT UNIQUE NOT NULL,
+  qr_signature TEXT NOT NULL,
+  order_id UUID REFERENCES public.orders(id) ON DELETE SET NULL,
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  category_id UUID NOT NULL REFERENCES public.ticket_categories(id),
+  client_name TEXT NOT NULL,
+  client_phone TEXT NOT NULL,
+  client_email TEXT,
+  status TEXT NOT NULL DEFAULT 'valid' CHECK (status IN ('valid', 'used', 'cancelled')),
+  issued_at TIMESTAMPTZ DEFAULT now(),
+  scanned_at TIMESTAMPTZ,
+  scanned_by UUID REFERENCES auth.users(id),
+  scan_count INT NOT NULL DEFAULT 0,
+  wristband_given BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+-- 7. Table Historique des Scans
+CREATE TABLE IF NOT EXISTS public.scan_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ticket_id UUID REFERENCES public.tickets(id),
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  agent_id UUID REFERENCES auth.users(id),
+  agent_name TEXT NOT NULL DEFAULT 'Agent Scanner',
+  qr_code_value TEXT NOT NULL,
+  result TEXT NOT NULL CHECK (result IN ('SUCCESS', 'ALREADY_USED', 'INVALID', 'UNAUTHORIZED')),
+  message TEXT,
+  client_name TEXT,
+  category_name TEXT,
+  scanned_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 8. Activation RLS
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ticket_categories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tickets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scan_logs ENABLE ROW LEVEL SECURITY;
+
+-- 9. Fonction RPC scan_ticket sécurisée (Verrouillage FOR UPDATE)
+CREATE OR REPLACE FUNCTION public.scan_ticket(p_token TEXT, p_agent_name TEXT DEFAULT 'Agent Contrôle')
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_ticket RECORD;
+  v_category RECORD;
+  v_event RECORD;
+  v_caller UUID := auth.uid();
+  v_clean TEXT := trim(p_token);
+BEGIN
+  IF v_caller IS NULL THEN
+    RETURN jsonb_build_object('status', 'unauthorized', 'message', 'Authentification requise');
+  END IF;
+
+  SELECT * INTO v_ticket FROM public.tickets 
+  WHERE qr_code_value = v_clean OR ticket_number = v_clean OR id::TEXT = v_clean 
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'invalid', 'message', 'Billet introuvable dans la base');
+  END IF;
+
+  SELECT * INTO v_category FROM public.ticket_categories WHERE id = v_ticket.category_id;
+  SELECT * INTO v_event FROM public.events WHERE id = v_ticket.event_id;
+
+  IF v_ticket.status = 'used' THEN
+    RETURN jsonb_build_object(
+      'status', 'already_used',
+      'token', v_ticket.ticket_number,
+      'name', v_ticket.client_name,
+      'category', COALESCE(v_category.name, 'Standard'),
+      'price_fcfa', COALESCE(v_category.price_fcfa, 0),
+      'event_title', v_event.title,
+      'scanned_at', v_ticket.scanned_at,
+      'message', 'Billet déjà validé précédemment'
+    );
+  END IF;
+
+  UPDATE public.tickets 
+  SET status = 'used', scanned_at = now(), scanned_by = v_caller, scan_count = scan_count + 1 
+  WHERE id = v_ticket.id;
+
+  INSERT INTO public.scan_logs (ticket_id, event_id, agent_id, agent_name, qr_code_value, result, message, client_name, category_name)
+  VALUES (v_ticket.id, v_ticket.event_id, v_caller, p_agent_name, v_ticket.qr_code_value, 'SUCCESS', 'Entrée autorisée', v_ticket.client_name, v_category.name);
+
+  RETURN jsonb_build_object(
+    'status', 'authorized',
+    'token', v_ticket.ticket_number,
+    'name', v_ticket.client_name,
+    'category', COALESCE(v_category.name, 'Standard'),
+    'price_fcfa', COALESCE(v_category.price_fcfa, 0),
+    'event_title', v_event.title,
+    'scanned_at', now(),
+    'message', 'Entrée autorisée'
+  );
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.scan_ticket(TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.scan_ticket(TEXT, TEXT) TO authenticated, service_role;
+`;
+  }
+}
+
+export const storage = new StorageService();

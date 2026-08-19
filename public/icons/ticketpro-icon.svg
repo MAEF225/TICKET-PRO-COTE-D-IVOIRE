@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0B0F17" />
+      <stop offset="100%" stop-color="#020408" />
+    </linearGradient>
+
+    <!-- Orange Gradient for TICKET -->
+    <linearGradient id="orangeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF7300" />
+      <stop offset="100%" stop-color="#FF5500" />
+    </linearGradient>
+
+    <!-- Green Gradient for CI -->
+    <linearGradient id="greenGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+
+    <!-- Subtle Outer Glow -->
+    <filter id="glowOrange" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="6" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- Solid Black Canvas Background -->
+  <rect width="512" height="512" fill="url(#bgGrad)" />
+
+  <!-- Geometric Decorative Grid Accent (Subtle) -->
+  <circle cx="256" cy="180" r="160" fill="none" stroke="#1E293B" stroke-width="1.5" opacity="0.3" stroke-dasharray="8 8" />
+
+  <!-- Central Graphic: Ticket Stub Icon + Scanner Line -->
+  <g transform="translate(0, -10)">
+    <!-- Main Ticket Body -->
+    <path d="M 180 100 
+             C 180 88, 190 78, 204 78 
+             L 308 78 
+             C 322 78, 332 88, 332 100 
+             L 332 135 
+             C 318 135, 306 147, 306 162 
+             C 306 177, 318 189, 332 189 
+             L 332 224 
+             C 332 236, 322 246, 308 246 
+             L 204 246 
+             C 190 246, 180 236, 180 224 
+             L 180 189 
+             C 194 189, 206 177, 206 162 
+             C 206 147, 194 135, 180 135 
+             Z" 
+          fill="#0F172A" 
+          stroke="#FF6B00" 
+          stroke-width="4.5" />
+
+    <!-- QR Code square element top left -->
+    <rect x="208" y="104" width="32" height="32" rx="6" fill="#FF6B00" />
+    <rect x="216" y="112" width="16" height="16" rx="3" fill="#0B0F17" />
+    <rect x="222" y="118" width="4" height="4" fill="#FF6B00" />
+
+    <!-- QR Code square element top right -->
+    <rect x="272" y="104" width="32" height="32" rx="6" fill="#FFFFFF" />
+    <rect x="280" y="112" width="16" height="16" rx="3" fill="#0B0F17" />
+    <rect x="286" y="118" width="4" height="4" fill="#FFFFFF" />
+
+    <!-- Green Laser Beam scanning across center of ticket -->
+    <line x1="150" y1="162" x2="362" y2="162" stroke="#10B981" stroke-width="5" stroke-linecap="round" />
+    <circle cx="256" cy="162" r="6" fill="#10B981" />
+
+    <!-- Checkmark Badge bottom left -->
+    <rect x="208" y="190" width="30" height="30" rx="6" fill="#10B981" />
+    <path d="M 215 205 L 221 211 L 231 199" fill="none" stroke="#0B0F17" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+
+    <!-- Barcode strips bottom right -->
+    <rect x="256" y="192" width="6" height="26" rx="2" fill="#FFFFFF" />
+    <rect x="268" y="192" width="10" height="26" rx="2" fill="#FF6B00" />
+    <rect x="284" y="192" width="6" height="26" rx="2" fill="#FFFFFF" />
+    <rect x="296" y="192" width="8" height="26" rx="2" fill="#10B981" />
+  </g>
+
+  <!-- Typography Section -->
+  <!-- Line 1: TICKET (Orange) + PRO (White) -->
+  <g transform="translate(256, 325)">
+    <text text-anchor="middle" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="900" font-size="54" letter-spacing="2">
+      <tspan fill="#FF6B00">TICKET </tspan>
+      <tspan fill="#FFFFFF">PRO</tspan>
+    </text>
+  </g>
+
+  <!-- Line 2: CI (Green Badge) -->
+  <g transform="translate(256, 422)">
+    <!-- Pill background for CI badge -->
+    <rect x="-65" y="-38" width="130" height="54" rx="27" fill="#064E3B" stroke="#10B981" stroke-width="3" />
+    <!-- Text CI in Emerald Green -->
+    <text x="0" y="3" text-anchor="middle" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="900" font-size="36" fill="#10B981" letter-spacing="4">CI</text>
+  </g>
+</svg>
