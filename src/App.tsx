@@ -170,7 +170,7 @@ export default function App() {
 
       if (profile && profile.role) {
         const validatedRole = normalizeRole(profile.role);
-        console.log('[AUTH_PROFILE] Profil récupéré avec succès:', { id: profile.id, email: profile.email, full_name: profile.full_name });
+        console.log('[AUTH_PROFILE] Profil existant récupéré avec succès:', { id: profile.id, email: profile.email, full_name: profile.full_name });
         console.log('[AUTH_ROLE] Role:', validatedRole);
 
         // User already has a profile and chosen role in database
@@ -190,41 +190,28 @@ export default function App() {
         storage.setLoggedIn(true);
         setNeedsRoleSelection(false);
 
-        if (forceRoute) {
-          const targetTab: ActiveTab = hasSpecificHash
-            ? currentHashTab
-            : validatedRole === 'scanner_agent'
-            ? 'scanner'
-            : 'dashboard';
-          setActiveTab(targetTab, true);
-          console.log('[AUTH_REDIRECT] Destination:', `/${targetTab}`);
-        }
-      } else if (user.user_metadata?.role) {
-        console.log('[AUTH_PROFILE] Auto-création du profil à partir des métadonnées utilisateur...');
-        // User has role explicitly set in user_metadata -> auto-create profile
-        const autoRole: UserRole = normalizeRole(user.user_metadata.role);
-        const autoName = user.user_metadata.full_name || user.email?.split('@')[0] || 'Utilisateur';
-        const autoPhone = user.user_metadata.phone || '';
-        const autoCompany = user.user_metadata.company_name || (autoRole === 'organizer' ? 'Mon Organisation' : 'Contrôle Accès');
-        const autoAvatar = user.user_metadata.avatar_url || user.user_metadata.picture;
+        const targetTab: ActiveTab = hasSpecificHash
+          ? currentHashTab
+          : validatedRole === 'scanner_agent'
+          ? 'scanner'
+          : 'dashboard';
+        setActiveTab(targetTab, true);
+        console.log('[AUTH_REDIRECT] Destination confirmée:', `/${targetTab}`);
+      } else {
+        // First Google OAuth login or missing profile -> auto-create profile and route to dashboard
+        console.log('[AUTH_PROFILE] Nouveau compte détecté: initialisation du profil et synchronisation...');
+        const autoRole: UserRole = normalizeRole(user.user_metadata?.role || 'organizer');
+        const autoName =
+          user.user_metadata?.full_name ||
+          user.user_metadata?.name ||
+          (user.user_metadata?.given_name && user.user_metadata?.family_name ? `${user.user_metadata.given_name} ${user.user_metadata.family_name}` : '') ||
+          user.email?.split('@')[0] ||
+          'Organisateur';
+        const autoPhone = user.user_metadata?.phone || '';
+        const autoCompany = user.user_metadata?.company_name || (autoRole === 'organizer' ? 'Mon Organisation' : 'Contrôle Accès');
+        const autoAvatar = user.user_metadata?.avatar_url || user.user_metadata?.picture;
 
-        try {
-          await supabase.from('profiles').upsert({
-            id: user.id,
-            email: user.email,
-            full_name: autoName,
-            phone: autoPhone || null,
-            role: autoRole,
-            company_name: autoCompany,
-            avatar_url: autoAvatar || null,
-          }, { onConflict: 'id' });
-          console.log('[AUTH_PROFILE] Profil inséré dans public.profiles');
-        } catch (upsertErr) {
-          console.warn('[AUTH_PROFILE] Profile upsert notice:', upsertErr);
-        }
-
-        console.log('[AUTH_ROLE] Role:', autoRole);
-
+        // Auto-save in local storage immediately to ensure instant UI responsiveness
         const org: Organizer = {
           id: user.id,
           name: autoName,
@@ -239,32 +226,63 @@ export default function App() {
         storage.saveOrganizer(org);
         setIsLoggedIn(true);
         storage.setLoggedIn(true);
-        setNeedsRoleSelection(false);
 
-        if (forceRoute) {
-          const targetTab: ActiveTab = hasSpecificHash
-            ? currentHashTab
-            : autoRole === 'scanner_agent'
-            ? 'scanner'
-            : 'dashboard';
-          setActiveTab(targetTab, true);
-          console.log('[AUTH_REDIRECT] Destination:', `/${targetTab}`);
+        const targetTab: ActiveTab = hasSpecificHash
+          ? currentHashTab
+          : autoRole === 'scanner_agent'
+          ? 'scanner'
+          : 'dashboard';
+        setActiveTab(targetTab, true);
+        console.log('[AUTH_REDIRECT] Destination définie:', `/${targetTab}`);
+
+        // Async upsert to public.profiles table in Supabase
+        try {
+          const { error: upsertErr } = await supabase.from('profiles').upsert({
+            id: user.id,
+            email: user.email || null,
+            full_name: autoName,
+            phone: autoPhone || null,
+            role: autoRole,
+            company_name: autoCompany,
+            avatar_url: autoAvatar || null,
+            created_at: new Date().toISOString(),
+          }, { onConflict: 'id' });
+
+          if (upsertErr) {
+            console.warn('[AUTH_PROFILE] Notice upsert profil Supabase (RLS/schema):', upsertErr.message);
+          } else {
+            console.log('[AUTH_PROFILE] Profil synchronisé avec succès dans public.profiles');
+          }
+        } catch (upsertEx) {
+          console.warn('[AUTH_PROFILE] Exception upsert profil:', upsertEx);
         }
-      } else {
-        // First Google OAuth login without a chosen role -> prompt for role selection modal
-        console.log('[AUTH_PROFILE] Nouveau compte sans profil préalable: ouverture du choix de rôle');
-        setPendingAuthUser(user);
-        setNeedsRoleSelection(true);
-        setIsLoggedIn(true);
+
+        // Si l'utilisateur n'a pas de rôle défini explicitement dans ses métadonnées, proposer la modal de sélection de rôle (optionnelle)
+        if (!user.user_metadata?.role) {
+          setPendingAuthUser(user);
+          setNeedsRoleSelection(true);
+        } else {
+          setNeedsRoleSelection(false);
+        }
       }
     } catch (err) {
       console.error('[AUTH_PROFILE] Exception lors de la synchronisation du profil:', err);
-      // Fallback
+      // Fallback sécurisé : autoriser l'accès au Dashboard
+      const fallbackOrg: Organizer = {
+        id: user.id,
+        name: user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split('@')[0] || 'Organisateur',
+        email: user.email || '',
+        companyName: 'Mon Organisation',
+        phone: '',
+        role: 'organizer',
+        avatarUrl: user.user_metadata?.avatar_url || user.user_metadata?.picture,
+      };
+      setOrganizer(fallbackOrg);
+      storage.saveOrganizer(fallbackOrg);
       setIsLoggedIn(true);
-      if (forceRoute) {
-        setActiveTab('dashboard', true);
-        console.log('[AUTH_REDIRECT] Destination (fallback): /dashboard');
-      }
+      storage.setLoggedIn(true);
+      setActiveTab('dashboard', true);
+      console.log('[AUTH_REDIRECT] Destination (fallback exception): /dashboard');
     }
   }, [supabase, setActiveTab]);
 

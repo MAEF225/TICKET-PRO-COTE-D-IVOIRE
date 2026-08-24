@@ -321,26 +321,37 @@ ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.scan_logs ENABLE ROW LEVEL SECURITY;
 
--- Politiques Profiles
+-- Politiques Profiles (RLS Stricte : auth.uid() = id)
+DROP POLICY IF EXISTS "Users can read own profile" ON public.profiles;
+DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
+DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
+
 CREATE POLICY "Users can read own profile" ON public.profiles FOR SELECT USING (auth.uid() = id);
-CREATE POLICY "Users can update own profile" ON public.profiles FOR UPDATE USING (auth.uid() = id);
+CREATE POLICY "Users can insert own profile" ON public.profiles FOR INSERT WITH CHECK (auth.uid() = id);
+CREATE POLICY "Users can update own profile" ON public.profiles FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
 
 -- Politiques Événements
+DROP POLICY IF EXISTS "Public can view active events" ON public.events;
+DROP POLICY IF EXISTS "Organizers manage own events" ON public.events;
 CREATE POLICY "Public can view active events" ON public.events FOR SELECT USING (status = 'active');
 CREATE POLICY "Organizers manage own events" ON public.events FOR ALL USING (auth.uid() = organizer_id);
 
 -- Politiques Catégories de Billets
+DROP POLICY IF EXISTS "Public can view categories" ON public.ticket_categories;
+DROP POLICY IF EXISTS "Organizers manage categories" ON public.ticket_categories;
 CREATE POLICY "Public can view categories" ON public.ticket_categories FOR SELECT USING (true);
 CREATE POLICY "Organizers manage categories" ON public.ticket_categories FOR ALL USING (
   EXISTS (SELECT 1 FROM public.events WHERE events.id = ticket_categories.event_id AND events.organizer_id = auth.uid())
 );
 
 -- Politiques Billets
+DROP POLICY IF EXISTS "Organizers view tickets" ON public.tickets;
 CREATE POLICY "Organizers view tickets" ON public.tickets FOR SELECT USING (
   EXISTS (SELECT 1 FROM public.events WHERE events.id = tickets.event_id AND events.organizer_id = auth.uid())
 );
 
 -- Politiques Scan Logs
+DROP POLICY IF EXISTS "Organizers and agents view scan logs" ON public.scan_logs;
 CREATE POLICY "Organizers and agents view scan logs" ON public.scan_logs FOR SELECT USING (
   agent_id = auth.uid() OR EXISTS (SELECT 1 FROM public.events WHERE events.id = scan_logs.event_id AND events.organizer_id = auth.uid())
 );
@@ -349,18 +360,20 @@ CREATE POLICY "Organizers and agents view scan logs" ON public.scan_logs FOR SEL
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
-  INSERT INTO public.profiles (id, email, full_name, role, company_name, phone)
+  INSERT INTO public.profiles (id, email, full_name, role, company_name, phone, avatar_url)
   VALUES (
     NEW.id,
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
+    COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name', split_part(NEW.email, '@', 1)),
     COALESCE(NEW.raw_user_meta_data->>'role', 'organizer'),
-    NEW.raw_user_meta_data->>'company_name',
-    NEW.raw_user_meta_data->>'phone'
+    COALESCE(NEW.raw_user_meta_data->>'company_name', 'Mon Organisation'),
+    NEW.raw_user_meta_data->>'phone',
+    COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture')
   )
   ON CONFLICT (id) DO UPDATE SET
     email = EXCLUDED.email,
-    full_name = EXCLUDED.full_name;
+    full_name = COALESCE(public.profiles.full_name, EXCLUDED.full_name),
+    avatar_url = COALESCE(public.profiles.avatar_url, EXCLUDED.avatar_url);
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
