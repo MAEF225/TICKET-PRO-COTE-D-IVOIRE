@@ -16,6 +16,9 @@ import {
   Sparkles,
   MapPin,
   FileCheck,
+  RotateCcw,
+  Trash2,
+  Zap,
 } from 'lucide-react';
 
 interface ProfileViewProps {
@@ -277,6 +280,37 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      </div>
+
+      {/* Test Environment & Demo Controls Card */}
+      <div className="p-6 rounded-3xl bg-amber-50/70 border border-amber-200/90 shadow-xs relative overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="flex h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
+              <h2 className="text-sm font-black text-amber-950 font-heading">
+                🧪 Environnement de Test & Données Démo
+              </h2>
+            </div>
+            <p className="text-xs text-amber-900/80 max-w-xl">
+              Vous pouvez réinitialiser à tout moment l'ensemble des événements, catégories et billets de démonstration pour effectuer de nouveaux tests de contrôle QR et de ventes.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                storage.resetDemoData();
+                window.location.reload();
+              }}
+              className="px-4 py-2.5 rounded-xl bg-white hover:bg-amber-100/60 border border-amber-300 text-amber-950 text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95"
+            >
+              <RotateCcw className="w-4 h-4 text-amber-600" />
+              <span>Réinitialiser Démo</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

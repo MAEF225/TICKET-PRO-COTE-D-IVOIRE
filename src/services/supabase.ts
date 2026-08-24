@@ -94,6 +94,7 @@ export function createSafeStorage() {
  * Crucial: Prioritizes verified production environment variables over stale localStorage from past sessions!
  */
 export function resolveSupabaseConfig(): SupabaseConfig {
+  const DEFAULT_PROD_URL = 'https://iuatrbjdarcnzfwdvddf.supabase.co';
   let envUrl = cleanUrl((import.meta as any).env?.VITE_SUPABASE_URL || '');
   let envKey = cleanKey((import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '');
 
@@ -129,9 +130,9 @@ export function resolveSupabaseConfig(): SupabaseConfig {
     rawKey = localKey;
     source = 'localStorage';
   } else {
-    rawUrl = envUrl || localUrl;
+    rawUrl = envUrl || localUrl || DEFAULT_PROD_URL;
     rawKey = envKey || localKey;
-    source = envUrl ? 'env' : (localUrl ? 'localStorage' : 'none');
+    source = envUrl ? 'env' : (localUrl ? 'localStorage' : (rawKey ? 'auto-detected' : 'none'));
   }
 
   // Case 1: Inverted variables (rawUrl is a JWT, or rawKey is an URL)

@@ -9,47 +9,81 @@ const STORAGE_KEYS = {
   IS_LOGGED_IN: 'event_ticket_pro_logged_in_v1',
 };
 
+// In-memory fallback for Safari Private Browsing or when localStorage is blocked
+const memoryStore = new Map<string, string>();
+
+function safeGetItem(key: string): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const val = window.localStorage.getItem(key);
+      if (val !== null) return val;
+    }
+  } catch (_e) {
+    // Safari Private mode SecurityError or QuotaExceeded
+  }
+  return memoryStore.get(key) || null;
+}
+
+function safeSetItem(key: string, value: string): void {
+  memoryStore.set(key, value);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(key, value);
+    }
+  } catch (_e) {
+    // Fallback in memoryStore already handled
+  }
+}
+
 class StorageService {
   // Organizer Auth
   getOrganizer(): Organizer {
-    const data = localStorage.getItem(STORAGE_KEYS.ORGANIZER);
+    const data = safeGetItem(STORAGE_KEYS.ORGANIZER);
     if (!data) {
       this.saveOrganizer(mockOrganizer);
       return mockOrganizer;
     }
-    return JSON.parse(data);
+    try {
+      return JSON.parse(data);
+    } catch (_e) {
+      return mockOrganizer;
+    }
   }
 
   saveOrganizer(organizer: Organizer): void {
-    localStorage.setItem(STORAGE_KEYS.ORGANIZER, JSON.stringify(organizer));
+    safeSetItem(STORAGE_KEYS.ORGANIZER, JSON.stringify(organizer));
   }
 
   isLoggedIn(): boolean {
-    const val = localStorage.getItem(STORAGE_KEYS.IS_LOGGED_IN);
+    const val = safeGetItem(STORAGE_KEYS.IS_LOGGED_IN);
     if (val === null) {
       // Default logged in for easy initial testing, or false
-      localStorage.setItem(STORAGE_KEYS.IS_LOGGED_IN, 'true');
+      safeSetItem(STORAGE_KEYS.IS_LOGGED_IN, 'true');
       return true;
     }
     return val === 'true';
   }
 
   setLoggedIn(status: boolean): void {
-    localStorage.setItem(STORAGE_KEYS.IS_LOGGED_IN, status ? 'true' : 'false');
+    safeSetItem(STORAGE_KEYS.IS_LOGGED_IN, status ? 'true' : 'false');
   }
 
   // Events
   getEvents(): Event[] {
-    const data = localStorage.getItem(STORAGE_KEYS.EVENTS);
+    const data = safeGetItem(STORAGE_KEYS.EVENTS);
     if (!data) {
       this.saveEvents(mockEvents);
       return mockEvents;
     }
-    return JSON.parse(data);
+    try {
+      return JSON.parse(data);
+    } catch (_e) {
+      return mockEvents;
+    }
   }
 
   saveEvents(events: Event[]): void {
-    localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(events));
+    safeSetItem(STORAGE_KEYS.EVENTS, JSON.stringify(events));
   }
 
   addEvent(event: Event): Event[] {
@@ -65,16 +99,20 @@ class StorageService {
 
   // Tickets
   getTickets(): Ticket[] {
-    const data = localStorage.getItem(STORAGE_KEYS.TICKETS);
+    const data = safeGetItem(STORAGE_KEYS.TICKETS);
     if (!data) {
       this.saveTickets(mockTickets);
       return mockTickets;
     }
-    return JSON.parse(data);
+    try {
+      return JSON.parse(data);
+    } catch (_e) {
+      return mockTickets;
+    }
   }
 
   saveTickets(tickets: Ticket[]): void {
-    localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
+    safeSetItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
   }
 
   addTicket(ticket: Ticket): Ticket {
@@ -137,16 +175,20 @@ class StorageService {
 
   // Scan Logs
   getScanLogs(): ScanLog[] {
-    const data = localStorage.getItem(STORAGE_KEYS.SCAN_LOGS);
+    const data = safeGetItem(STORAGE_KEYS.SCAN_LOGS);
     if (!data) {
       this.saveScanLogs(mockScanLogs);
       return mockScanLogs;
     }
-    return JSON.parse(data);
+    try {
+      return JSON.parse(data);
+    } catch (_e) {
+      return mockScanLogs;
+    }
   }
 
   saveScanLogs(logs: ScanLog[]): void {
-    localStorage.setItem(STORAGE_KEYS.SCAN_LOGS, JSON.stringify(logs));
+    safeSetItem(STORAGE_KEYS.SCAN_LOGS, JSON.stringify(logs));
   }
 
   addScanLog(log: ScanLog): void {
@@ -270,7 +312,7 @@ CREATE TABLE IF NOT EXISTS public.scan_logs (
   scanned_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 8. Activation RLS
+-- 8. Activation RLS & Politiques de Sécurité
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ticket_categories ENABLE ROW LEVEL SECURITY;
@@ -279,7 +321,56 @@ ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.scan_logs ENABLE ROW LEVEL SECURITY;
 
--- 9. Fonction RPC scan_ticket sécurisée (Verrouillage FOR UPDATE)
+-- Politiques Profiles
+CREATE POLICY "Users can read own profile" ON public.profiles FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Users can update own profile" ON public.profiles FOR UPDATE USING (auth.uid() = id);
+
+-- Politiques Événements
+CREATE POLICY "Public can view active events" ON public.events FOR SELECT USING (status = 'active');
+CREATE POLICY "Organizers manage own events" ON public.events FOR ALL USING (auth.uid() = organizer_id);
+
+-- Politiques Catégories de Billets
+CREATE POLICY "Public can view categories" ON public.ticket_categories FOR SELECT USING (true);
+CREATE POLICY "Organizers manage categories" ON public.ticket_categories FOR ALL USING (
+  EXISTS (SELECT 1 FROM public.events WHERE events.id = ticket_categories.event_id AND events.organizer_id = auth.uid())
+);
+
+-- Politiques Billets
+CREATE POLICY "Organizers view tickets" ON public.tickets FOR SELECT USING (
+  EXISTS (SELECT 1 FROM public.events WHERE events.id = tickets.event_id AND events.organizer_id = auth.uid())
+);
+
+-- Politiques Scan Logs
+CREATE POLICY "Organizers and agents view scan logs" ON public.scan_logs FOR SELECT USING (
+  agent_id = auth.uid() OR EXISTS (SELECT 1 FROM public.events WHERE events.id = scan_logs.event_id AND events.organizer_id = auth.uid())
+);
+
+-- 9. Trigger pour création automatique de profil après signup dans auth.users
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.profiles (id, email, full_name, role, company_name, phone)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
+    COALESCE(NEW.raw_user_meta_data->>'role', 'organizer'),
+    NEW.raw_user_meta_data->>'company_name',
+    NEW.raw_user_meta_data->>'phone'
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    email = EXCLUDED.email,
+    full_name = EXCLUDED.full_name;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- 10. Fonction RPC scan_ticket sécurisée (Verrouillage FOR UPDATE)
 CREATE OR REPLACE FUNCTION public.scan_ticket(p_token TEXT, p_agent_name TEXT DEFAULT 'Agent Contrôle')
 RETURNS JSONB
 LANGUAGE plpgsql

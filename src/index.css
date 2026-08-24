@@ -6,6 +6,8 @@
     background-color: #F8FAFC;
     color: #0F172A;
     overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-heading {

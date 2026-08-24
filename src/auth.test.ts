@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { UserRole } from './types';
 import { createSafeStorage } from './services/supabase';
+import { mockEvents, mockOrganizer, mockTickets } from './data/mockData';
 
 // Role normalization logic tested
 const normalizeRole = (role?: string | null): UserRole => {
@@ -51,5 +52,14 @@ describe('Auth Role Normalization & Route Target Validation', () => {
     storage.removeItem('test_key');
     expect(storage.getItem('test_key')).toBeNull();
   });
+
+  it('should validate demo organizer and test tickets integrity', () => {
+    expect(mockOrganizer.email).toBe('organisateur.test@tkpro.ci');
+    expect(mockEvents.length).toBeGreaterThan(0);
+    expect(mockEvents[0].title).toContain('[TEST]');
+    expect(mockTickets.length).toBeGreaterThan(0);
+    expect(mockTickets[0].qrCodeValue).toBeTruthy();
+  });
 });
+
 

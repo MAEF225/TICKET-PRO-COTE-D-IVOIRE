@@ -76,14 +76,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setIsGoogleLoading(true);
 
     try {
-      if (!supabase) {
+      const activeClient = getSupabaseClient();
+      if (!activeClient) {
         setError('Configuration Supabase requise. Veuillez renseigner votre URL Supabase et clé Anon.');
         setIsGoogleLoading(false);
         return;
       }
 
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      const { error: oauthError } = await activeClient.auth.signInWithOAuth({
         provider: 'google',
         options: {
           redirectTo: origin,
@@ -95,12 +96,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       });
 
       if (oauthError) {
+        const msg = (oauthError.message || '').toLowerCase();
         if (
-          oauthError.message.toLowerCase().includes('provider is not enabled') ||
-          oauthError.message.toLowerCase().includes('unsupported provider')
+          msg.includes('provider is not enabled') ||
+          msg.includes('unsupported provider')
         ) {
           setError(
             "Google OAuth n'est pas encore activé dans votre Dashboard Supabase (Authentication > Providers > Google)."
+          );
+        } else if (msg.includes('redirect_uri_mismatch') || msg.includes('redirect uri')) {
+          setError(
+            "Erreur de redirection : L'URL de redirection doit être autorisée dans Google Cloud Console et Supabase URL Configuration (Redirect URLs)."
+          );
+        } else if (msg.includes('load failed') || msg.includes('failed to fetch')) {
+          setError(
+            "Impossible de joindre le serveur Supabase. Vérifiez votre connexion internet et les variables d'environnement Vercel (VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY)."
           );
         } else {
           setError(oauthError.message || 'Impossible d\'initier la connexion Google.');
@@ -110,7 +120,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       // On success, browser redirects to Google Auth
     } catch (err: any) {
       setIsGoogleLoading(false);
-      setError(err?.message || 'Erreur inattendue lors de la connexion Google.');
+      const msg = (err?.message || '').toLowerCase();
+      if (msg.includes('load failed') || msg.includes('failed to fetch')) {
+        setError(
+          "Impossible de joindre le serveur Supabase. Vérifiez votre connexion internet et les variables Vercel (VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY)."
+        );
+      } else {
+        setError(err?.message || 'Erreur inattendue lors de la connexion Google.');
+      }
     }
   };
 
@@ -370,35 +387,37 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setIsLoading(true);
 
     try {
-      if (supabase) {
-        const { error: otpErr } = await supabase.auth.signInWithOtp({
-          phone: fullPhone,
-        });
-
-        if (otpErr) {
-          if (
-            otpErr.message.toLowerCase().includes('unsupported phone provider') ||
-            otpErr.message.toLowerCase().includes('provider is not enabled') ||
-            otpErr.message.toLowerCase().includes('sms provider')
-          ) {
-            setError(
-              `Le fournisseur SMS Supabase (Twilio/MessageBird) n'est pas configuré dans votre projet Supabase. Activez-le dans Authentication > Providers > Phone.`
-            );
-          } else {
-            setError(otpErr.message || 'Impossible d\'envoyer le code SMS.');
-          }
-          setIsLoading(false);
-          return;
-        }
-
+      const activeClient = getSupabaseClient();
+      if (!activeClient) {
         setIsLoading(false);
-        setInfoMsg(`Code SMS envoyé au ${fullPhone}`);
-        setAuthMode('phone_otp');
+        setError('Client Supabase non disponible.');
+        return;
+      }
+
+      const { error: otpErr } = await activeClient.auth.signInWithOtp({
+        phone: fullPhone,
+      });
+
+      if (otpErr) {
+        const msg = otpErr.message.toLowerCase();
+        if (
+          msg.includes('unsupported phone provider') ||
+          msg.includes('provider is not enabled') ||
+          msg.includes('sms provider')
+        ) {
+          setError(
+            "Le fournisseur SMS Supabase (Twilio, MessageBird ou Vonage) n'est pas encore activé dans votre Dashboard Supabase (Authentication > Providers > Phone)."
+          );
+        } else {
+          setError(otpErr.message || 'Impossible d\'envoyer le code SMS.');
+        }
+        setIsLoading(false);
         return;
       }
 
       setIsLoading(false);
-      setError('Client Supabase non disponible.');
+      setInfoMsg(`Code SMS envoyé avec succès au ${fullPhone}`);
+      setAuthMode('phone_otp');
     } catch (err: any) {
       setIsLoading(false);
       setError(err?.message || 'Erreur lors de l\'envoi du code SMS.');
@@ -422,27 +441,32 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setIsLoading(true);
 
     try {
-      if (supabase) {
-        const { data, error: verifyErr } = await supabase.auth.verifyOtp({
+      const activeClient = getSupabaseClient();
+      if (!activeClient) {
+        setIsLoading(false);
+        setError('Client Supabase non disponible.');
+        return;
+      }
+
+      const { data, error: verifyErr } = await activeClient.auth.verifyOtp({
+        phone: fullPhone,
+        token: token,
+        type: 'sms',
+      });
+
+      if (verifyErr) {
+        setError(verifyErr.message || 'Code de confirmation incorrect ou expiré.');
+        setIsLoading(false);
+        return;
+      }
+
+      if (data.session && data.user) {
+        setIsLoading(false);
+        onLoginSuccess(data.user.phone || fullPhone, {
           phone: fullPhone,
-          token: token,
-          type: 'sms',
+          fullName: data.user.user_metadata?.full_name || `Utilisateur ${fullPhone.slice(-4)}`,
         });
-
-        if (verifyErr) {
-          setError(verifyErr.message || 'Code de confirmation incorrect ou expiré.');
-          setIsLoading(false);
-          return;
-        }
-
-        if (data.session && data.user) {
-          setIsLoading(false);
-          onLoginSuccess(data.user.phone || fullPhone, {
-            phone: fullPhone,
-            fullName: data.user.user_metadata?.full_name || `Utilisateur ${fullPhone.slice(-4)}`,
-          });
-          return;
-        }
+        return;
       }
 
       setIsLoading(false);
@@ -1090,6 +1114,64 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               </button>
             </form>
           )}
+        </div>
+
+        {/* Test Account Helper Card */}
+        <div className="p-4 sm:p-5 rounded-3xl bg-amber-50/80 border border-amber-200/90 shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2">
+              <span className="flex h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
+              <span className="text-xs font-black text-amber-950 font-heading">
+                🧪 Compte de Test Organisateur (Démo 🇨🇮)
+              </span>
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 text-[10px] font-extrabold uppercase tracking-wide border border-amber-300/60">
+              Prêt à l'emploi
+            </span>
+          </div>
+
+          <p className="text-[11px] text-amber-900/80 leading-relaxed mb-3.5">
+            Utilisez ce compte de test pré-configuré pour tester tout le cycle de vie organisateur : création d'événements, configuration des catégories, génération et contrôle de billets par QR code.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              id="btn-prefill-test-account"
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setEmail('organisateur.test@tkpro.ci');
+                setPassword('Test@TKPro2026!');
+                setConfirmPassword('Test@TKPro2026!');
+                setFullName('Kouassi Jean-Philippe (Organisateur Test)');
+                setCompanyName('Ivoire Events & Production');
+                setSelectedRole('organizer');
+                setError('');
+                setInfoMsg('Identifiants Email/Mot de passe pré-remplis ! Cliquez sur "Se connecter" ou basculez sur "Créer un compte".');
+              }}
+              className="py-2.5 px-3 rounded-xl bg-white hover:bg-amber-100/60 border border-amber-300 text-amber-950 text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-600" />
+              <span>Pré-remplir Formulaire</span>
+            </button>
+
+            <button
+              id="btn-quick-demo-access"
+              type="button"
+              onClick={() => {
+                onLoginSuccess('organisateur.test@tkpro.ci', {
+                  fullName: 'Kouassi Jean-Philippe (Organisateur Test)',
+                  role: 'organizer',
+                  companyName: 'Ivoire Events & Production',
+                  phone: '+225 07 08 09 10 11',
+                });
+              }}
+              className="py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-200" />
+              <span>Accès Démo Immédiat</span>
+            </button>
+          </div>
         </div>
 
         {/* Feature Highlights */}

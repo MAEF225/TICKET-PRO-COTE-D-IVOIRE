@@ -31,10 +31,36 @@ const normalizeRole = (role?: string | null): UserRole => {
   return 'organizer';
 };
 
+const VALID_TABS: ActiveTab[] = [
+  'dashboard',
+  'my-events',
+  'create-event',
+  'generate-ticket',
+  'scanner',
+  'history',
+  'profile',
+  'revenue',
+  'login',
+];
+
+const getInitialTabFromHash = (): ActiveTab => {
+  if (typeof window === 'undefined') return 'dashboard';
+  const rawHash = window.location.hash;
+  // If hash contains OAuth token params, wait for auth handler
+  if (rawHash.includes('access_token') || window.location.search.includes('code=')) {
+    return 'dashboard';
+  }
+  const clean = rawHash.replace(/^#\/?/, '').split('?')[0];
+  if (VALID_TABS.includes(clean as ActiveTab)) {
+    return clean as ActiveTab;
+  }
+  return 'dashboard';
+};
+
 export default function App() {
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(getInitialTabFromHash);
   const [organizer, setOrganizer] = useState<Organizer>(() => storage.getOrganizer());
   const [events, setEvents] = useState<Event[]>(() => storage.getEvents());
   const [tickets, setTickets] = useState<Ticket[]>(() => storage.getTickets());
@@ -54,11 +80,60 @@ export default function App() {
 
   const supabase = getSupabaseClient();
 
+  // Navigation with browser history & hash synchronization (Safari iPhone compatible)
+  const setActiveTab = useCallback((tab: ActiveTab, replace = false) => {
+    setActiveTabState(tab);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#${tab}`;
+      if (window.location.hash !== targetHash) {
+        try {
+          if (replace) {
+            window.history.replaceState(null, '', targetHash);
+          } else {
+            window.history.pushState(null, '', targetHash);
+          }
+        } catch (_e) {
+          window.location.hash = targetHash;
+        }
+      }
+    }
+  }, []);
+
+  // Listen to Safari / Browser history changes (Swipe back, Back/Forward buttons, hash change)
+  useEffect(() => {
+    const handleLocationChange = () => {
+      if (typeof window === 'undefined') return;
+      const rawHash = window.location.hash;
+      // Do not interrupt OAuth flow parameters
+      if (rawHash.includes('access_token') || window.location.search.includes('code=')) {
+        return;
+      }
+      const clean = rawHash.replace(/^#\/?/, '').split('?')[0];
+      if (VALID_TABS.includes(clean as ActiveTab)) {
+        setActiveTabState(clean as ActiveTab);
+      } else if (!clean) {
+        const defaultTab = organizer.role === 'scanner_agent' ? 'scanner' : 'dashboard';
+        setActiveTabState(defaultTab);
+      }
+    };
+
+    window.addEventListener('hashchange', handleLocationChange);
+    window.addEventListener('popstate', handleLocationChange);
+    return () => {
+      window.removeEventListener('hashchange', handleLocationChange);
+      window.removeEventListener('popstate', handleLocationChange);
+    };
+  }, [organizer.role]);
+
   // Load and synchronize user profile from Supabase with automatic role detection & routing
   const syncUserProfileAndRoute = useCallback(async (user: any, forceRoute = true) => {
     if (!user) return;
 
     console.log('[AUTH_SESSION] Session détectée pour:', user.email || user.id);
+
+    // Check if user requested a specific hash prior to login
+    const currentHashTab = getInitialTabFromHash();
+    const hasSpecificHash = currentHashTab !== 'dashboard' && currentHashTab !== 'login';
 
     if (!supabase) {
       // Fallback local mode
@@ -67,10 +142,14 @@ export default function App() {
       org.role = normalized;
       setOrganizer(org);
       setIsLoggedIn(true);
-      const targetTab: ActiveTab = normalized === 'scanner_agent' ? 'scanner' : 'dashboard';
+      const targetTab: ActiveTab = hasSpecificHash
+        ? currentHashTab
+        : normalized === 'scanner_agent'
+        ? 'scanner'
+        : 'dashboard';
       console.log('[AUTH_ROLE] Role local:', normalized);
       if (forceRoute) {
-        setActiveTab(targetTab);
+        setActiveTab(targetTab, true);
         console.log('[AUTH_REDIRECT] Destination:', `/${targetTab}`);
       }
       return;
@@ -112,8 +191,12 @@ export default function App() {
         setNeedsRoleSelection(false);
 
         if (forceRoute) {
-          const targetTab: ActiveTab = validatedRole === 'scanner_agent' ? 'scanner' : 'dashboard';
-          setActiveTab(targetTab);
+          const targetTab: ActiveTab = hasSpecificHash
+            ? currentHashTab
+            : validatedRole === 'scanner_agent'
+            ? 'scanner'
+            : 'dashboard';
+          setActiveTab(targetTab, true);
           console.log('[AUTH_REDIRECT] Destination:', `/${targetTab}`);
         }
       } else if (user.user_metadata?.role) {
@@ -159,8 +242,12 @@ export default function App() {
         setNeedsRoleSelection(false);
 
         if (forceRoute) {
-          const targetTab: ActiveTab = autoRole === 'scanner_agent' ? 'scanner' : 'dashboard';
-          setActiveTab(targetTab);
+          const targetTab: ActiveTab = hasSpecificHash
+            ? currentHashTab
+            : autoRole === 'scanner_agent'
+            ? 'scanner'
+            : 'dashboard';
+          setActiveTab(targetTab, true);
           console.log('[AUTH_REDIRECT] Destination:', `/${targetTab}`);
         }
       } else {
@@ -175,11 +262,11 @@ export default function App() {
       // Fallback
       setIsLoggedIn(true);
       if (forceRoute) {
-        setActiveTab('dashboard');
+        setActiveTab('dashboard', true);
         console.log('[AUTH_REDIRECT] Destination (fallback): /dashboard');
       }
     }
-  }, [supabase]);
+  }, [supabase, setActiveTab]);
 
   // Auth session initialization & listener
   useEffect(() => {
@@ -197,11 +284,15 @@ export default function App() {
           if (isMounted) {
             if (session?.user) {
               await syncUserProfileAndRoute(session.user, true);
-              // Clean URL query/hash after successful session extraction
-              if (typeof window !== 'undefined' && (window.location.hash.includes('access_token') || window.location.search.includes('code='))) {
-                try {
-                  window.history.replaceState(null, '', window.location.pathname);
-                } catch (_e) {}
+              // Safely clean URL query/hash only AFTER session is confirmed
+              if (typeof window !== 'undefined') {
+                const hasOAuthParams = window.location.hash.includes('access_token') || window.location.search.includes('code=');
+                if (hasOAuthParams) {
+                  try {
+                    const currentTab = getInitialTabFromHash();
+                    window.history.replaceState(null, '', `${window.location.pathname}#${currentTab}`);
+                  } catch (_e) {}
+                }
               }
             } else {
               // No session in Supabase
@@ -226,16 +317,20 @@ export default function App() {
 
           if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED') && session?.user) {
             await syncUserProfileAndRoute(session.user, true);
-            // Clean URL query/hash if present
-            if (typeof window !== 'undefined' && (window.location.hash.includes('access_token') || window.location.search.includes('code='))) {
-              try {
-                window.history.replaceState(null, '', window.location.pathname);
-              } catch (_e) {}
+            // Safely clean URL query/hash only AFTER session confirmation
+            if (typeof window !== 'undefined') {
+              const hasOAuthParams = window.location.hash.includes('access_token') || window.location.search.includes('code=');
+              if (hasOAuthParams) {
+                try {
+                  const currentTab = getInitialTabFromHash();
+                  window.history.replaceState(null, '', `${window.location.pathname}#${currentTab}`);
+                } catch (_e) {}
+              }
             }
           } else if (event === 'SIGNED_OUT') {
             setIsLoggedIn(false);
             storage.setLoggedIn(false);
-            setActiveTab('login');
+            setActiveTab('login', true);
             setNeedsRoleSelection(false);
             setPendingAuthUser(null);
           }
@@ -256,7 +351,7 @@ export default function App() {
     };
 
     initAuth();
-  }, [supabase, syncUserProfileAndRoute]);
+  }, [supabase, syncUserProfileAndRoute, setActiveTab]);
 
   // Auto-sync offline scans when back online
   useEffect(() => {
@@ -355,7 +450,7 @@ export default function App() {
     setIsLoggedIn(false);
     setNeedsRoleSelection(false);
     setPendingAuthUser(null);
-    setActiveTab('login');
+    setActiveTab('login', true);
     console.log('[AUTH_LOGOUT] Déconnexion effectuée');
   };
 
