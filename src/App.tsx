@@ -324,11 +324,6 @@ export default function App() {
           if (!isMounted) return;
           console.log('[AUTH_EVENT] Événement onAuthStateChange reçu:', event, 'Session présente:', Boolean(session?.user));
 
-          if (authTimeoutId) {
-            clearTimeout(authTimeoutId);
-            authTimeoutId = null;
-          }
-
           if (
             (event === 'SIGNED_IN' ||
               event === 'INITIAL_SESSION' ||
@@ -336,6 +331,10 @@ export default function App() {
               event === 'TOKEN_REFRESHED') &&
             session?.user
           ) {
+            if (authTimeoutId) {
+              clearTimeout(authTimeoutId);
+              authTimeoutId = null;
+            }
             console.log('[AUTH_SUCCESS] Utilisateur authentifié via Supabase:', session.user.email);
             await syncUserProfileAndRoute(session.user, true);
             if (isMounted) {
@@ -362,12 +361,16 @@ export default function App() {
 
           if (isMounted) {
             if (session?.user) {
+              if (authTimeoutId) {
+                clearTimeout(authTimeoutId);
+                authTimeoutId = null;
+              }
               console.log('[AUTH_SESSION] Session active déjà existante:', session.user.email);
               await syncUserProfileAndRoute(session.user, true);
               setIsAuthLoading(false);
               cleanOAuthUrl();
             } else if (!hasOAuthCode) {
-              // Si aucun code OAuth n'est en cours d'échange, vérifier les identifiants locaux
+              // Si aucun code OAuth n'est présent dans l'URL, vérifier si une session locale était déjà persistée
               const localLoggedIn = storage.isLoggedIn();
               if (!localLoggedIn) {
                 setIsLoggedIn(false);
@@ -382,22 +385,26 @@ export default function App() {
           }
         }
 
-        // 3. Fallback timeout de sécurité si l'échange OAuth tarde ou échoue
+        // 3. Fallback timeout de sécurité si l'échange OAuth tarde ou échoue (ex: mauvaise connexion ou URL expirée)
         if (hasOAuthCode) {
           authTimeoutId = setTimeout(async () => {
             if (isMounted) {
-              console.warn('[AUTH_TIMEOUT] Timeout de sécurité (8s) atteint pour l\'échange OAuth.');
-              const { data: { session: finalCheck } } = await supabase.auth.getSession();
-              if (finalCheck?.user) {
-                await syncUserProfileAndRoute(finalCheck.user, true);
-                cleanOAuthUrl();
-              } else {
+              console.warn('[AUTH_TIMEOUT] Fin du délai d\'attente de l\'échange OAuth. Vérification finale...');
+              try {
+                const { data: { session: finalCheck } } = await supabase.auth.getSession();
+                if (finalCheck?.user) {
+                  await syncUserProfileAndRoute(finalCheck.user, true);
+                  cleanOAuthUrl();
+                } else {
+                  setIsLoggedIn(false);
+                  storage.setLoggedIn(false);
+                }
+              } catch (_e) {
                 setIsLoggedIn(false);
-                storage.setLoggedIn(false);
               }
               setIsAuthLoading(false);
             }
-          }, 8000);
+          }, 6000);
         }
 
         return () => {

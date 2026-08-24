@@ -56,11 +56,6 @@ class StorageService {
 
   isLoggedIn(): boolean {
     const val = safeGetItem(STORAGE_KEYS.IS_LOGGED_IN);
-    if (val === null) {
-      // Default logged in for easy initial testing, or false
-      safeSetItem(STORAGE_KEYS.IS_LOGGED_IN, 'true');
-      return true;
-    }
     return val === 'true';
   }
 

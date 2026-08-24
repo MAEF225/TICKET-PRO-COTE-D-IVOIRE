@@ -1119,64 +1119,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           )}
         </div>
 
-        {/* Test Account Helper Card */}
-        <div className="p-4 sm:p-5 rounded-3xl bg-amber-50/80 border border-amber-200/90 shadow-xs relative overflow-hidden">
-          <div className="flex items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-2">
-              <span className="flex h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
-              <span className="text-xs font-black text-amber-950 font-heading">
-                🧪 Compte de Test Organisateur (Démo 🇨🇮)
-              </span>
-            </div>
-            <span className="px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 text-[10px] font-extrabold uppercase tracking-wide border border-amber-300/60">
-              Prêt à l'emploi
-            </span>
-          </div>
-
-          <p className="text-[11px] text-amber-900/80 leading-relaxed mb-3.5">
-            Utilisez ce compte de test pré-configuré pour tester tout le cycle de vie organisateur : création d'événements, configuration des catégories, génération et contrôle de billets par QR code.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button
-              id="btn-prefill-test-account"
-              type="button"
-              onClick={() => {
-                setAuthMode('login');
-                setEmail('organisateur.test@tkpro.ci');
-                setPassword('Test@TKPro2026!');
-                setConfirmPassword('Test@TKPro2026!');
-                setFullName('Kouassi Jean-Philippe (Organisateur Test)');
-                setCompanyName('Ivoire Events & Production');
-                setSelectedRole('organizer');
-                setError('');
-                setInfoMsg('Identifiants Email/Mot de passe pré-remplis ! Cliquez sur "Se connecter" ou basculez sur "Créer un compte".');
-              }}
-              className="py-2.5 px-3 rounded-xl bg-white hover:bg-amber-100/60 border border-amber-300 text-amber-950 text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-600" />
-              <span>Pré-remplir Formulaire</span>
-            </button>
-
-            <button
-              id="btn-quick-demo-access"
-              type="button"
-              onClick={() => {
-                onLoginSuccess('organisateur.test@tkpro.ci', {
-                  fullName: 'Kouassi Jean-Philippe (Organisateur Test)',
-                  role: 'organizer',
-                  companyName: 'Ivoire Events & Production',
-                  phone: '+225 07 08 09 10 11',
-                });
-              }}
-              className="py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-200" />
-              <span>Accès Démo Immédiat</span>
-            </button>
-          </div>
-        </div>
-
         {/* Feature Highlights */}
         <div className="grid grid-cols-3 gap-2 text-center text-[10px] text-slate-500 font-medium">
           <div className="p-2.5 rounded-2xl bg-white border border-slate-200 flex flex-col items-center gap-1 shadow-xs">
