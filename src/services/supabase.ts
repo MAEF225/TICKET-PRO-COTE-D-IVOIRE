@@ -55,38 +55,40 @@ function cleanKey(keyStr: string): string {
 }
 
 /**
- * Safari-safe storage adapter for Supabase Auth (prevents crashes in Safari Private Browsing)
+ * Safari-safe persistent storage adapter for Supabase Auth (prevents crashes in Safari Private Browsing & maintains session)
  */
+const memoryStore = new Map<string, string>();
+
+export const safeStorage = {
+  getItem: (key: string): string | null => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const val = window.localStorage.getItem(key);
+        if (val !== null) return val;
+      }
+    } catch (_e) {}
+    return memoryStore.get(key) || null;
+  },
+  setItem: (key: string, value: string): void => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(key, value);
+      }
+    } catch (_e) {}
+    memoryStore.set(key, value);
+  },
+  removeItem: (key: string): void => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(key);
+      }
+    } catch (_e) {}
+    memoryStore.delete(key);
+  },
+};
+
 export function createSafeStorage() {
-  const memoryStore = new Map<string, string>();
-  return {
-    getItem: (key: string): string | null => {
-      try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          return window.localStorage.getItem(key);
-        }
-      } catch (_e) {}
-      return memoryStore.get(key) || null;
-    },
-    setItem: (key: string, value: string): void => {
-      try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.setItem(key, value);
-          return;
-        }
-      } catch (_e) {}
-      memoryStore.set(key, value);
-    },
-    removeItem: (key: string): void => {
-      try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.removeItem(key);
-          return;
-        }
-      } catch (_e) {}
-      memoryStore.delete(key);
-    },
-  };
+  return safeStorage;
 }
 
 /**
@@ -95,6 +97,9 @@ export function createSafeStorage() {
  */
 export function resolveSupabaseConfig(): SupabaseConfig {
   const DEFAULT_PROD_URL = 'https://iuatrbjdarcnzfwdvddf.supabase.co';
+  const DEFAULT_PROD_ANON_KEY =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1YXRyYmpkYXJjbnpmd2R2ZGRmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY5NjY4MTcsImV4cCI6MjEwMjU0MjgxN30.t4N5yAKjjsrDWWLR-1iHfRmGngwLL0lgAjyqff5wy7w';
+
   let envUrl = cleanUrl((import.meta as any).env?.VITE_SUPABASE_URL || '');
   let envKey = cleanKey((import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '');
 
@@ -131,8 +136,8 @@ export function resolveSupabaseConfig(): SupabaseConfig {
     source = 'localStorage';
   } else {
     rawUrl = envUrl || localUrl || DEFAULT_PROD_URL;
-    rawKey = envKey || localKey;
-    source = envUrl ? 'env' : (localUrl ? 'localStorage' : (rawKey ? 'auto-detected' : 'none'));
+    rawKey = envKey || localKey || DEFAULT_PROD_ANON_KEY;
+    source = envUrl ? 'env' : (localUrl ? 'localStorage' : 'auto-detected');
   }
 
   // Case 1: Inverted variables (rawUrl is a JWT, or rawKey is an URL)

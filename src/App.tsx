@@ -272,36 +272,68 @@ export default function App() {
   useEffect(() => {
     let isMounted = true;
 
+    const cleanOAuthUrl = () => {
+      if (typeof window === 'undefined') return;
+      const hasOAuthParams =
+        window.location.search.includes('code=') ||
+        window.location.hash.includes('access_token') ||
+        window.location.hash.includes('refresh_token');
+      if (hasOAuthParams) {
+        try {
+          const currentTab = getInitialTabFromHash();
+          window.history.replaceState(null, '', `${window.location.pathname}#${currentTab}`);
+        } catch (_e) {}
+      }
+    };
+
     const initAuth = async () => {
       if (supabase) {
         try {
-          // 1. Check existing session from Supabase client
-          const { data: { session }, error } = await supabase.auth.getSession();
-          if (error) {
-            console.warn('Supabase getSession notice:', error.message);
+          // 1. If returning from Google OAuth with ?code=..., explicitly exchange PKCE code for session
+          if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
+            try {
+              const urlParams = new URLSearchParams(window.location.search);
+              const authCode = urlParams.get('code');
+              if (authCode) {
+                console.log('[AUTH_PKCE] Code OAuth détecté dans l\'URL, échange en cours...');
+                const { data: exchangeData, error: exchangeErr } = await supabase.auth.exchangeCodeForSession(authCode);
+                if (exchangeErr) {
+                  console.warn('[AUTH_PKCE] Notice exchangeCodeForSession:', exchangeErr.message);
+                } else if (exchangeData?.session?.user && isMounted) {
+                  console.log('[AUTH_PKCE] Échange PKCE réussi pour:', exchangeData.session.user.email);
+                  await syncUserProfileAndRoute(exchangeData.session.user, true);
+                  cleanOAuthUrl();
+                }
+              }
+            } catch (pkceErr) {
+              console.warn('[AUTH_PKCE] Exception PKCE exchange:', pkceErr);
+            }
+          }
+
+          // 2. Check active session from Supabase
+          const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
+          if (sessionErr) {
+            console.warn('[AUTH_SESSION] Notice getSession:', sessionErr.message);
           }
 
           if (isMounted) {
             if (session?.user) {
               await syncUserProfileAndRoute(session.user, true);
-              // Safely clean URL query/hash only AFTER session is confirmed
-              if (typeof window !== 'undefined') {
-                const hasOAuthParams = window.location.hash.includes('access_token') || window.location.search.includes('code=');
-                if (hasOAuthParams) {
-                  try {
-                    const currentTab = getInitialTabFromHash();
-                    window.history.replaceState(null, '', `${window.location.pathname}#${currentTab}`);
-                  } catch (_e) {}
-                }
-              }
+              cleanOAuthUrl();
             } else {
-              // No session in Supabase
-              setIsLoggedIn(false);
-              storage.setLoggedIn(false);
+              // Fallback: check getUser() in case token is currently refreshed
+              const { data: { user } } = await supabase.auth.getUser();
+              if (user) {
+                await syncUserProfileAndRoute(user, true);
+                cleanOAuthUrl();
+              } else if (!window.location.search.includes('code=') && !window.location.hash.includes('access_token')) {
+                setIsLoggedIn(false);
+                storage.setLoggedIn(false);
+              }
             }
           }
         } catch (err) {
-          console.warn('Auth init error:', err);
+          console.warn('[AUTH_INIT] Erreur initialisation session:', err);
           if (isMounted) {
             setIsLoggedIn(false);
           }
@@ -311,28 +343,28 @@ export default function App() {
           }
         }
 
-        // 2. Subscribe to auth state changes
+        // 3. Subscribe to real-time auth state transitions
         const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
           if (!isMounted) return;
+          console.log('[AUTH_EVENT] Transition auth state:', event, session?.user?.email);
 
-          if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED') && session?.user) {
+          if (
+            (event === 'SIGNED_IN' ||
+              event === 'INITIAL_SESSION' ||
+              event === 'USER_UPDATED' ||
+              event === 'TOKEN_REFRESHED') &&
+            session?.user
+          ) {
             await syncUserProfileAndRoute(session.user, true);
-            // Safely clean URL query/hash only AFTER session confirmation
-            if (typeof window !== 'undefined') {
-              const hasOAuthParams = window.location.hash.includes('access_token') || window.location.search.includes('code=');
-              if (hasOAuthParams) {
-                try {
-                  const currentTab = getInitialTabFromHash();
-                  window.history.replaceState(null, '', `${window.location.pathname}#${currentTab}`);
-                } catch (_e) {}
-              }
-            }
+            setIsAuthLoading(false);
+            cleanOAuthUrl();
           } else if (event === 'SIGNED_OUT') {
             setIsLoggedIn(false);
             storage.setLoggedIn(false);
             setActiveTab('login', true);
             setNeedsRoleSelection(false);
             setPendingAuthUser(null);
+            setIsAuthLoading(false);
           }
         });
 
@@ -341,7 +373,7 @@ export default function App() {
           subscription?.unsubscribe();
         };
       } else {
-        // No Supabase client configured
+        // Fallback local mode
         if (isMounted) {
           const localLoggedIn = storage.isLoggedIn();
           setIsLoggedIn(localLoggedIn);
