@@ -271,82 +271,45 @@ export default function App() {
   // Auth session initialization & listener
   useEffect(() => {
     let isMounted = true;
+    let authTimeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const hasOAuthCode =
+      typeof window !== 'undefined' &&
+      (window.location.search.includes('code=') ||
+        window.location.hash.includes('access_token') ||
+        window.location.hash.includes('refresh_token'));
+
+    if (hasOAuthCode) {
+      console.log('[AUTH_PKCE] Retour OAuth détecté (code/tokens présents). Supabase gère l\'échange automatique...');
+      setIsAuthLoading(true);
+    }
 
     const cleanOAuthUrl = () => {
       if (typeof window === 'undefined') return;
-      const hasOAuthParams =
+      const urlHasOAuth =
         window.location.search.includes('code=') ||
         window.location.hash.includes('access_token') ||
         window.location.hash.includes('refresh_token');
-      if (hasOAuthParams) {
+      if (urlHasOAuth) {
         try {
           const currentTab = getInitialTabFromHash();
           window.history.replaceState(null, '', `${window.location.pathname}#${currentTab}`);
+          console.log('[AUTH_URL] Paramètres OAuth nettoyés proprement de l\'URL.');
         } catch (_e) {}
       }
     };
 
     const initAuth = async () => {
       if (supabase) {
-        try {
-          // 1. If returning from Google OAuth with ?code=..., explicitly exchange PKCE code for session
-          if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
-            try {
-              const urlParams = new URLSearchParams(window.location.search);
-              const authCode = urlParams.get('code');
-              if (authCode) {
-                console.log('[AUTH_PKCE] Code OAuth détecté dans l\'URL, échange en cours...');
-                const { data: exchangeData, error: exchangeErr } = await supabase.auth.exchangeCodeForSession(authCode);
-                if (exchangeErr) {
-                  console.warn('[AUTH_PKCE] Notice exchangeCodeForSession:', exchangeErr.message);
-                } else if (exchangeData?.session?.user && isMounted) {
-                  console.log('[AUTH_PKCE] Échange PKCE réussi pour:', exchangeData.session.user.email);
-                  await syncUserProfileAndRoute(exchangeData.session.user, true);
-                  cleanOAuthUrl();
-                }
-              }
-            } catch (pkceErr) {
-              console.warn('[AUTH_PKCE] Exception PKCE exchange:', pkceErr);
-            }
-          }
-
-          // 2. Check active session from Supabase
-          const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
-          if (sessionErr) {
-            console.warn('[AUTH_SESSION] Notice getSession:', sessionErr.message);
-          }
-
-          if (isMounted) {
-            if (session?.user) {
-              await syncUserProfileAndRoute(session.user, true);
-              cleanOAuthUrl();
-            } else {
-              // Fallback: check getUser() in case token is currently refreshed
-              const { data: { user } } = await supabase.auth.getUser();
-              if (user) {
-                await syncUserProfileAndRoute(user, true);
-                cleanOAuthUrl();
-              } else if (!window.location.search.includes('code=') && !window.location.hash.includes('access_token')) {
-                setIsLoggedIn(false);
-                storage.setLoggedIn(false);
-              }
-            }
-          }
-        } catch (err) {
-          console.warn('[AUTH_INIT] Erreur initialisation session:', err);
-          if (isMounted) {
-            setIsLoggedIn(false);
-          }
-        } finally {
-          if (isMounted) {
-            setIsAuthLoading(false);
-          }
-        }
-
-        // 3. Subscribe to real-time auth state transitions
+        // 1. Subscribe immediately to onAuthStateChange as the single source of truth for PKCE resolution
         const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
           if (!isMounted) return;
-          console.log('[AUTH_EVENT] Transition auth state:', event, session?.user?.email);
+          console.log('[AUTH_EVENT] Événement onAuthStateChange reçu:', event, 'Session présente:', Boolean(session?.user));
+
+          if (authTimeoutId) {
+            clearTimeout(authTimeoutId);
+            authTimeoutId = null;
+          }
 
           if (
             (event === 'SIGNED_IN' ||
@@ -355,10 +318,14 @@ export default function App() {
               event === 'TOKEN_REFRESHED') &&
             session?.user
           ) {
+            console.log('[AUTH_SUCCESS] Utilisateur authentifié via Supabase:', session.user.email);
             await syncUserProfileAndRoute(session.user, true);
-            setIsAuthLoading(false);
-            cleanOAuthUrl();
+            if (isMounted) {
+              setIsAuthLoading(false);
+              cleanOAuthUrl();
+            }
           } else if (event === 'SIGNED_OUT') {
+            console.log('[AUTH_SIGNOUT] Déconnexion utilisateur.');
             setIsLoggedIn(false);
             storage.setLoggedIn(false);
             setActiveTab('login', true);
@@ -368,12 +335,60 @@ export default function App() {
           }
         });
 
+        // 2. Check initial session state
+        try {
+          const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
+          if (sessionErr) {
+            console.warn('[AUTH_SESSION] Notice getSession:', sessionErr.message);
+          }
+
+          if (isMounted) {
+            if (session?.user) {
+              console.log('[AUTH_SESSION] Session active déjà existante:', session.user.email);
+              await syncUserProfileAndRoute(session.user, true);
+              setIsAuthLoading(false);
+              cleanOAuthUrl();
+            } else if (!hasOAuthCode) {
+              // Si aucun code OAuth n'est en cours d'échange, vérifier les identifiants locaux
+              const localLoggedIn = storage.isLoggedIn();
+              if (!localLoggedIn) {
+                setIsLoggedIn(false);
+              }
+              setIsAuthLoading(false);
+            }
+          }
+        } catch (err) {
+          console.warn('[AUTH_INIT] Notice initialisation getSession:', err);
+          if (isMounted && !hasOAuthCode) {
+            setIsAuthLoading(false);
+          }
+        }
+
+        // 3. Fallback timeout de sécurité si l'échange OAuth tarde ou échoue
+        if (hasOAuthCode) {
+          authTimeoutId = setTimeout(async () => {
+            if (isMounted) {
+              console.warn('[AUTH_TIMEOUT] Timeout de sécurité (8s) atteint pour l\'échange OAuth.');
+              const { data: { session: finalCheck } } = await supabase.auth.getSession();
+              if (finalCheck?.user) {
+                await syncUserProfileAndRoute(finalCheck.user, true);
+                cleanOAuthUrl();
+              } else {
+                setIsLoggedIn(false);
+                storage.setLoggedIn(false);
+              }
+              setIsAuthLoading(false);
+            }
+          }, 8000);
+        }
+
         return () => {
           isMounted = false;
+          if (authTimeoutId) clearTimeout(authTimeoutId);
           subscription?.unsubscribe();
         };
       } else {
-        // Fallback local mode
+        // Fallback mode local sans Supabase
         if (isMounted) {
           const localLoggedIn = storage.isLoggedIn();
           setIsLoggedIn(localLoggedIn);

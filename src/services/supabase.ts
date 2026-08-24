@@ -232,7 +232,7 @@ export function getSupabaseClient(): SupabaseClient | null {
   try {
     cachedClient = createClient(config.url, config.anonKey, {
       auth: {
-        storage: createSafeStorage(),
+        storage: typeof window !== 'undefined' && window.localStorage ? window.localStorage : createSafeStorage(),
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
