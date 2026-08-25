@@ -189,7 +189,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
       const redirectUrl =
         typeof window !== 'undefined'
-          ? `${window.location.origin}${window.location.pathname}`
+          ? window.location.origin
           : '';
 
       console.log('[AUTH_GOOGLE] Initiation de la connexion Google OAuth vers:', redirectUrl);
@@ -309,12 +309,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setInfoMsg('');
 
     const cleanEmail = email.trim().toLowerCase();
-    const cleanName = fullName.trim();
-
-    if (!cleanName) {
-      setError('Veuillez saisir votre nom complet.');
-      return;
-    }
 
     if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
       setError('Veuillez saisir une adresse email valide.');
@@ -341,14 +335,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         return;
       }
 
+      const defaultName = cleanEmail.split('@')[0];
       const { data, error: signUpErr } = await activeClient.auth.signUp({
         email: cleanEmail,
         password: password,
         options: {
           data: {
-            full_name: cleanName,
-            role: selectedRole || 'organizer',
-            company_name: companyName.trim() || 'Mon Organisation',
+            full_name: defaultName,
+            role: 'organizer',
+            company_name: 'Mon Organisation',
           },
         },
       });
@@ -373,14 +368,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           setIsLoading(false);
           setInfoMsg('Compte créé avec succès ! Redirection vers votre Dashboard...');
           onLoginSuccess(data.user.email || cleanEmail, {
-            fullName: cleanName,
-            role: selectedRole || 'organizer',
-            companyName: companyName.trim(),
+            fullName: defaultName,
+            role: 'organizer',
+            companyName: 'Mon Organisation',
           });
         } else {
           setIsLoading(false);
           setInfoMsg(
-            `Compte créé avec succès pour ${cleanEmail} ! Veuillez vérifier votre boîte email si la confirmation est activée.`
+            `Compte créé avec succès pour ${cleanEmail} ! Vous pouvez maintenant vous connecter.`
           );
           setAuthMode('login');
         }
@@ -607,7 +602,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             </div>
           )}
 
-          {/* Tabs: Se connecter vs Créer un compte */}
+          {/* Tabs: Se connecter vs S'inscrire */}
           {(authMode === 'login' || authMode === 'register') && (
             <div className="flex rounded-xl bg-slate-100 p-1 mb-5">
               <button
@@ -640,17 +635,105 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Créer un compte
+                S'inscrire
               </button>
             </div>
           )}
 
-          {/* Primary Quick Auth Methods: Google & Phone */}
-          {(authMode === 'login' || authMode === 'register') && (
-            <div className="space-y-2.5 mb-5">
-              {/* 1. Continuer avec Google */}
+          {/* 1. Formulaire INSCRIPTION */}
+          {authMode === 'register' && (
+            <div className="space-y-4">
+              <div className="space-y-1 mb-3">
+                <h2 className="text-xl font-black text-slate-900 tracking-tight font-heading">
+                  INSCRIPTION
+                </h2>
+                <p className="text-xs text-slate-500 font-medium">
+                  Créez un compte pour commencer à organiser et participer aux événements
+                </p>
+              </div>
+
+              <form onSubmit={handleEmailRegister} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Adresse email *</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      id="register-email-input"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="organisateur@exemple.ci"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Mot de passe *</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      id="register-password-input"
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Confirmer le mot de passe *</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      id="register-confirm-password-input"
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <button
+                  id="btn-submit-email-register"
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-sm shadow-sm shadow-orange-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-[0.99]"
+                >
+                  {isLoading ? (
+                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <span>S'inscrire</span>
+                      <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <div className="relative flex items-center justify-center pt-2">
+                <div className="border-t border-slate-200 w-full" />
+                <span className="bg-white px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                  ou
+                </span>
+              </div>
+
+              {/* Continuer avec Google */}
               <button
-                id="btn-google-login"
+                id="btn-google-register"
                 type="button"
                 onClick={handleGoogleLogin}
                 disabled={isGoogleLoading || isLoading}
@@ -683,295 +766,170 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 )}
               </button>
 
-              {/* 2. Continuer avec mon téléphone */}
-              <button
-                id="btn-phone-quick-login"
-                type="button"
-                onClick={() => {
-                  setError('');
-                  setInfoMsg('');
-                  setAuthMode('phone_input');
-                }}
-                className="w-full py-3.5 px-4 rounded-2xl bg-orange-50 hover:bg-orange-100 border-2 border-orange-200 hover:border-orange-300 text-orange-950 font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99]"
-              >
-                <Phone className="w-4 h-4 text-orange-600" />
-                <span>Continuer avec mon téléphone (+225)</span>
-              </button>
-
-              <div className="relative flex items-center justify-center pt-2">
-                <div className="border-t border-slate-200 w-full" />
-                <span className="bg-white px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  ou par email
-                </span>
+              <div className="text-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setInfoMsg('');
+                    setAuthMode('login');
+                  }}
+                  className="text-xs font-semibold text-slate-600 hover:text-orange-600 cursor-pointer"
+                >
+                  Vous avez déjà un compte ?{' '}
+                  <span className="font-bold text-orange-600 underline">Se connecter</span>
+                </button>
               </div>
             </div>
           )}
 
-          {/* 2. Formulaire Email CONNEXION */}
+          {/* 2. Formulaire CONNEXION */}
           {authMode === 'login' && (
-            <form onSubmit={handleEmailLogin} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Adresse email</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="login-email-input"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="organisateur@exemple.ci"
-                    className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700">Mot de passe</label>
-                  <button
-                    id="btn-forgot-password-link"
-                    type="button"
-                    onClick={() => {
-                      setError('');
-                      setInfoMsg('');
-                      setIsResetSent(false);
-                      setResetEmail(email);
-                      setAuthMode('forgot_password');
-                    }}
-                    className="text-xs font-bold text-orange-600 hover:text-orange-700 cursor-pointer"
-                  >
-                    Mot de passe oublié ?
-                  </button>
-                </div>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="login-password-input"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
-                    required
-                  />
-                </div>
-              </div>
-
-              <button
-                id="btn-submit-email-login"
-                type="submit"
-                disabled={isLoading}
-                className="w-full py-3.5 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-sm shadow-sm shadow-orange-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-[0.99]"
-              >
-                {isLoading ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <span>Se connecter</span>
-                    <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-                  </>
-                )}
-              </button>
-            </form>
-          )}
-
-          {/* 2.b. Mot de passe oublié */}
-          {authMode === 'forgot_password' && (
-            <form onSubmit={handleForgotPassword} className="space-y-4">
-              <div className="space-y-1">
+            <div className="space-y-4">
+              <div className="space-y-2.5 mb-2">
+                {/* 1. Continuer avec Google */}
                 <button
+                  id="btn-google-login"
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={isGoogleLoading || isLoading}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-slate-50 border-2 border-slate-200 hover:border-slate-300 text-slate-900 font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-3 cursor-pointer disabled:opacity-50 active:scale-[0.99]"
+                >
+                  {isGoogleLoading ? (
+                    <div className="w-5 h-5 border-2 border-slate-700 border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
+                        <path
+                          fill="#4285F4"
+                          d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                        />
+                      </svg>
+                      <span>Continuer avec Google</span>
+                    </>
+                  )}
+                </button>
+
+                {/* 2. Continuer avec mon téléphone */}
+                <button
+                  id="btn-phone-quick-login"
                   type="button"
                   onClick={() => {
-                    setAuthMode('login');
                     setError('');
                     setInfoMsg('');
+                    setAuthMode('phone_input');
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 mb-1 cursor-pointer"
+                  className="w-full py-3.5 px-4 rounded-2xl bg-orange-50 hover:bg-orange-100 border-2 border-orange-200 hover:border-orange-300 text-orange-950 font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99]"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Retour à la connexion</span>
+                  <Phone className="w-4 h-4 text-orange-600" />
+                  <span>Continuer avec mon téléphone (+225)</span>
                 </button>
-                <h3 className="text-base font-bold text-slate-900">
-                  Réinitialisation du mot de passe
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Entrez votre adresse email pour recevoir un lien de réinitialisation sécurisé.
-                </p>
-              </div>
 
-              {!isResetSent ? (
-                <>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700">
-                      Adresse email du compte
-                    </label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                        <Mail className="w-4 h-4" />
-                      </div>
-                      <input
-                        id="reset-email-input"
-                        type="email"
-                        value={resetEmail}
-                        onChange={(e) => setResetEmail(e.target.value)}
-                        placeholder="organisateur@exemple.ci"
-                        className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    id="btn-submit-forgot-password"
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full py-3.5 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-sm shadow-sm shadow-orange-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-[0.99]"
-                  >
-                    {isLoading ? (
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <>
-                        <span>Envoyer le lien de réinitialisation</span>
-                        <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-                      </>
-                    )}
-                  </button>
-                </>
-              ) : (
-                <div className="pt-2 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setError('');
-                      setInfoMsg('');
-                    }}
-                    className="w-full py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-all cursor-pointer"
-                  >
-                    Revenir à la page de connexion
-                  </button>
-                </div>
-              )}
-            </form>
-          )}
-
-          {/* 3. Formulaire Email INSCRIPTION */}
-          {authMode === 'register' && (
-            <form onSubmit={handleEmailRegister} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Nom complet</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <User className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="register-name-input"
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Jean-Eudes Kouassi"
-                    className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
-                    required
-                  />
+                <div className="relative flex items-center justify-center pt-2">
+                  <div className="border-t border-slate-200 w-full" />
+                  <span className="bg-white px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                    ou par email
+                  </span>
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Adresse email</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="register-email-input"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="organisateur@exemple.ci"
-                    className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">
-                  Nom de structure / Organisation (Optionnel)
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Building2 className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="register-company-input"
-                    type="text"
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="Abidjan Events Pro"
-                    className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <form onSubmit={handleEmailLogin} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700">Mot de passe</label>
+                  <label className="text-xs font-bold text-slate-700">Adresse email</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      id="login-email-input"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="organisateur@exemple.ci"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">Mot de passe</label>
+                    <button
+                      id="btn-forgot-password-link"
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setInfoMsg('');
+                        setIsResetSent(false);
+                        setResetEmail(email);
+                        setAuthMode('forgot_password');
+                      }}
+                      className="text-xs font-bold text-orange-600 hover:text-orange-700 cursor-pointer"
+                    >
+                      Mot de passe oublié ?
+                    </button>
+                  </div>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                       <Lock className="w-4 h-4" />
                     </div>
                     <input
-                      id="register-password-input"
+                      id="login-password-input"
                       type="password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Min. 6 car."
-                      className="w-full pl-10 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
                       required
                     />
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700">Confirmer</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                      <Lock className="w-4 h-4" />
-                    </div>
-                    <input
-                      id="register-confirm-password-input"
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Identique"
-                      className="w-full pl-10 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 font-medium"
-                      required
-                    />
-                  </div>
-                </div>
+                <button
+                  id="btn-submit-email-login"
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-sm shadow-sm shadow-orange-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-[0.99]"
+                >
+                  {isLoading ? (
+                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <span>Se connecter</span>
+                      <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <div className="text-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setInfoMsg('');
+                    setAuthMode('register');
+                  }}
+                  className="text-xs font-semibold text-slate-600 hover:text-orange-600 cursor-pointer"
+                >
+                  Pas encore de compte ?{' '}
+                  <span className="font-bold text-orange-600 underline">S'inscrire</span>
+                </button>
               </div>
-
-              <button
-                id="btn-submit-email-register"
-                type="submit"
-                disabled={isLoading}
-                className="w-full py-3.5 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-sm shadow-sm shadow-orange-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-[0.99]"
-              >
-                {isLoading ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <span>Créer mon compte</span>
-                    <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-                  </>
-                )}
-              </button>
-            </form>
+            </div>
           )}
 
           {/* 4. Formulaire Téléphone (Étape 1: Entrez votre numéro de téléphone) */}
