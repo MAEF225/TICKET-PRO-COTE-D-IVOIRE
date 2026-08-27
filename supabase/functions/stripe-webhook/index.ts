@@ -76,9 +76,24 @@ Deno.serve(async (req: Request) => {
     }
 
     // 4. Retrouver la commande correspondante dans Supabase
+    // On essaye d'abord la RPC atomique confirm_order_payment
+    const { data: rpcRes, error: rpcErr } = await supabase.rpc('confirm_order_payment', {
+      p_order_id: orderId,
+      p_provider_tx_id: paymentIntentId,
+      p_provider: 'stripe',
+      p_raw_response: session as any,
+    });
+
+    if (!rpcErr && rpcRes) {
+      console.log('Traitement webhook via RPC confirm_order_payment:', rpcRes);
+      return new Response(JSON.stringify({ received: true, result: rpcRes }), { status: 200 });
+    }
+
+    console.warn('RPC confirm_order_payment non disponible ou notice, exécution du pipeline sécurisé direct:', rpcErr);
+
     const { data: order, error: orderFetchErr } = await supabase
       .from('orders')
-      .select('*, ticket_categories(*)')
+      .select('*, ticket_categories(*), events(*)')
       .eq('id', orderId)
       .single();
 
@@ -104,12 +119,91 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ received: true, already_processed: true }), { status: 200 });
     }
 
-    // 6. Calcul serveur garanti de la commission 6% et enregistrement dans la table `payments`
     const grossAmount = Number(order.gross_amount || order.total_amount || 0);
     const PLATFORM_FEE_PERCENT = 6.0;
     const platformFee = Math.round(grossAmount * (PLATFORM_FEE_PERCENT / 100));
     const netAmount = grossAmount - platformFee;
+    const now = new Date();
 
+    // 6. VÉRIFICATION D'EXPIRATION ET GESTION DES PAIEMENTS TARDIFS
+    const isExpired = order.expires_at && new Date(order.expires_at) <= now;
+
+    if (isExpired || order.status === 'expired') {
+      console.warn(`Paiement reçu sur commande expirée (${orderId}, expiré le ${order.expires_at}). Enregistrement sans perte de fonds.`);
+
+      // Le client a été débité : conserver la trace financière obligatoire
+      await supabase.from('payments').insert({
+        order_id: order.id,
+        provider: 'stripe',
+        provider_tx_id: paymentIntentId,
+        amount: grossAmount,
+        platform_fee: platformFee,
+        net_amount: netAmount,
+        currency: order.currency || 'XOF',
+        status: 'successful',
+        raw_response: session as any,
+      });
+
+      // Drapeau paiement tardif pour arbitrage ou remboursement garanti
+      await supabase
+        .from('orders')
+        .update({
+          status: 'late_payment_flagged',
+          updated_at: now.toISOString(),
+        })
+        .eq('id', order.id);
+
+      return new Response(
+        JSON.stringify({
+          received: true,
+          late_payment: true,
+          status: 'late_payment_flagged',
+          message: 'Paiement tardif après expiration enregistré pour traitement/remboursement.',
+        }),
+        { status: 200 }
+      );
+    }
+
+    // 7. VÉRIFICATION DE LA CAPACITÉ RESTANTE ET DU STATUT DE L'ÉVÉNEMENT
+    const eventStatus = (order.events as any)?.status || 'active';
+    const category = order.ticket_categories as any;
+    const currentSold = category?.sold_quantity || 0;
+    const totalQty = category?.total_quantity || 0;
+
+    if (eventStatus !== 'active' || (totalQty > 0 && currentSold + order.quantity > totalQty)) {
+      console.warn(`Capacité dépassée ou événement inactif pour la commande ${orderId}. Enregistrement sécurisé.`);
+
+      await supabase.from('payments').insert({
+        order_id: order.id,
+        provider: 'stripe',
+        provider_tx_id: paymentIntentId,
+        amount: grossAmount,
+        platform_fee: platformFee,
+        net_amount: netAmount,
+        currency: order.currency || 'XOF',
+        status: 'successful',
+        raw_response: session as any,
+      });
+
+      await supabase
+        .from('orders')
+        .update({
+          status: 'late_payment_flagged',
+          updated_at: now.toISOString(),
+        })
+        .eq('id', order.id);
+
+      return new Response(
+        JSON.stringify({
+          received: true,
+          capacity_exceeded: true,
+          status: 'late_payment_flagged',
+        }),
+        { status: 200 }
+      );
+    }
+
+    // 8. Calcul serveur garanti de la commission 6% et enregistrement dans la table `payments`
     const { error: paymentInsertErr } = await supabase.from('payments').insert({
       order_id: order.id,
       provider: 'stripe',
@@ -126,7 +220,7 @@ Deno.serve(async (req: Request) => {
       console.error('Erreur enregistrement paiement:', paymentInsertErr);
     }
 
-    // 7. Mettre à jour la commande au statut 'paid' avec les montants financiers définitifs
+    // 9. Mettre à jour la commande au statut 'paid' avec les montants financiers définitifs
     await supabase
       .from('orders')
       .update({
@@ -135,24 +229,23 @@ Deno.serve(async (req: Request) => {
         platform_fee_percent: PLATFORM_FEE_PERCENT,
         platform_fee: platformFee,
         net_amount: netAmount,
-        updated_at: new Date().toISOString(),
+        updated_at: now.toISOString(),
       })
       .eq('id', order.id);
 
-    // 8. Mettre à jour les quotas vendus dans `ticket_categories`
+    // 10. Mettre à jour les quotas vendus dans `ticket_categories`
     await supabase.rpc('increment_sold_quantity', {
       p_category_id: order.category_id,
       p_quantity: order.quantity,
     }).catch(async () => {
       // Fallback update direct
-      const currentSold = order.ticket_categories?.sold_quantity || 0;
       await supabase
         .from('ticket_categories')
         .update({ sold_quantity: currentSold + order.quantity })
         .eq('id', order.category_id);
     });
 
-    // 9. GÉNÉRATION DES BILLETS SÉCURISÉS (Idempotente)
+    // 11. GÉNÉRATION DES BILLETS SÉCURISÉS (Idempotente)
     const quantity = order.quantity || 1;
     const ticketsToInsert = [];
 

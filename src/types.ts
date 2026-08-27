@@ -86,7 +86,14 @@ export type ActiveTab =
   | 'revenue'
   | 'create-event';
 
-export type OrderStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
+export type OrderStatus =
+  | 'pending'
+  | 'paid'
+  | 'failed'
+  | 'cancelled'
+  | 'refunded'
+  | 'expired'
+  | 'late_payment_flagged';
 
 export type PayoutStatus =
   | 'pending'
@@ -159,6 +166,7 @@ export interface Order {
   clientPhone: string;
   status: OrderStatus;
   stripeSessionId?: string;
+  expiresAt?: string;
   createdAt: string;
   paidAt?: string;
 }

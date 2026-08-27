@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Organizer } from '../types';
 import { storage } from '../services/storage';
-import { resolveSupabaseConfig } from '../services/supabase';
+import { getSupabaseClient, resolveSupabaseConfig } from '../services/supabase';
 import {
   User,
   Building,
@@ -42,7 +42,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const supabaseConfig = resolveSupabaseConfig();
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const updated: Organizer = {
       ...organizer,
@@ -53,6 +53,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     };
     storage.saveOrganizer(updated);
     onUpdateOrganizer(updated);
+
+    // Synchronisation avec public.profiles dans Supabase si connecté
+    if (supabaseConfig.isValid) {
+      const client = getSupabaseClient();
+      if (client && organizer.id) {
+        try {
+          const { error: updateErr } = await client
+            .from('profiles')
+            .update({
+              full_name: name,
+              company_name: companyName,
+              email: email,
+              phone: phone,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', organizer.id);
+
+          if (updateErr) {
+            console.warn('[PROFILE] Notice update Supabase:', updateErr.message);
+          }
+        } catch (ex) {
+          console.warn('[PROFILE] Exception update Supabase:', ex);
+        }
+      }
+    }
+
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 3000);
   };

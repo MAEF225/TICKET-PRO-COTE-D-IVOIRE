@@ -366,6 +366,8 @@ export default function App() {
             console.log('[AUTH DEBUG] SIGNED_OUT reçu.');
             setIsLoggedIn(false);
             storage.setLoggedIn(false);
+            storage.clearOrganizer();
+            setOrganizer(storage.getOrganizer());
             setActiveTab('login', true);
             setNeedsRoleSelection(false);
             setPendingAuthUser(null);
@@ -531,6 +533,8 @@ export default function App() {
     }
 
     storage.setLoggedIn(false);
+    storage.clearOrganizer();
+    setOrganizer(storage.getOrganizer());
     setIsLoggedIn(false);
     setNeedsRoleSelection(false);
     setPendingAuthUser(null);

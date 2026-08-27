@@ -54,6 +54,10 @@ class StorageService {
     safeSetItem(STORAGE_KEYS.ORGANIZER, JSON.stringify(organizer));
   }
 
+  clearOrganizer(): void {
+    safeSetItem(STORAGE_KEYS.ORGANIZER, JSON.stringify(mockOrganizer));
+  }
+
   isLoggedIn(): boolean {
     const val = safeGetItem(STORAGE_KEYS.IS_LOGGED_IN);
     return val === 'true';
@@ -250,14 +254,20 @@ CREATE TABLE IF NOT EXISTS public.orders (
   event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
   category_id UUID NOT NULL REFERENCES public.ticket_categories(id),
   quantity INT NOT NULL CHECK (quantity > 0),
+  gross_amount NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (gross_amount >= 0),
   total_amount NUMERIC(12, 2) NOT NULL CHECK (total_amount >= 0),
+  platform_fee_percent NUMERIC(5, 2) NOT NULL DEFAULT 6.00 CHECK (platform_fee_percent >= 0),
+  platform_fee NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (platform_fee >= 0),
+  net_amount NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (net_amount >= 0),
   currency TEXT NOT NULL DEFAULT 'XOF',
   client_name TEXT NOT NULL,
   client_email TEXT NOT NULL,
   client_phone TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'refunded', 'cancelled')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'refunded', 'cancelled', 'expired', 'late_payment_flagged')),
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '15 minutes'),
   stripe_session_id TEXT UNIQUE,
-  created_at TIMESTAMPTZ DEFAULT now()
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
 );
 
 -- 5. Table Paiements
